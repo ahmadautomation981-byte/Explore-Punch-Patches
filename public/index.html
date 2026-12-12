@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New order — Explore Punch &amp; Patches</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/public/styles.css">
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+  <a class="brand" href="/"><span class="brand-mark">🧵</span>Explore Punch &amp; Patches</a>
+  <nav class="toplinks"><a href="/login">Owner login</a></nav>
+</div></header>
+
+<main class="wrap narrow" id="formView">
+  <div class="intro">
+    <h1>Start a new order</h1>
+    <p>Embroidery, logos, patches and digitizing. Tell us what you need and attach your artwork — we’ll confirm the details with you.</p>
+  </div>
+  <div id="alert"></div>
+  <form id="orderForm" novalidate>
+    <section class="patch">
+      <h2>Who’s it for</h2>
+      <div class="grid2">
+        <div class="field"><label for="name">Full name <span class="req">*</span></label><input id="name" required autocomplete="name"></div>
+        <div class="field"><label for="business">Business</label><input id="business" autocomplete="organization"></div>
+        <div class="field"><label for="phone">Phone / WhatsApp <span class="req">*</span></label><input id="phone" type="tel" required placeholder="+1 234 567 8900"></div>
+        <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="email"></div>
+      </div>
+      <div class="field"><label for="address">Shipping address</label><textarea id="address" rows="2" placeholder="Street, city, postal code, country"></textarea></div>
+    </section>
+
+    <section class="patch">
+      <h2>What we’re making</h2>
+      <div class="field"><label>Order type <span class="req">*</span></label><div class="chips" id="types"></div></div>
+      <div class="field"><label for="description">Description <span class="req">*</span></label><textarea id="description" rows="3" required placeholder="e.g. Left-chest logo on 40 polos, 4 thread colors"></textarea></div>
+      <div class="grid2">
+        <div class="field"><label for="quantity">Quantity</label><input id="quantity" type="number" min="1" placeholder="1"></div>
+        <div class="field"><label for="price">Agreed price (USD)</label><input id="price" type="number" min="0" step="0.01" placeholder="0.00"></div>
+        <div class="field"><label for="deadline">Needed by</label><input id="deadline" type="date"></div>
+      </div>
+      <div class="field">
+        <label for="file">Artwork or design file</label>
+        <div class="drop" id="drop" tabindex="0" role="button"><strong>Drop a file here</strong> or click to choose<br><small>Images, PDF, AI, EPS, DST, PES — up to 10 MB</small></div>
+        <input id="file" type="file" hidden>
+      </div>
+      <div class="field"><label for="notes">Notes</label><textarea id="notes" rows="2" placeholder="Thread colors, placement, anything else"></textarea></div>
+    </section>
+    <div class="actions" style="margin-top:20px"><button class="btn btn-primary" id="submitBtn" type="submit">Place order</button></div>
+  </form>
+</main>
+
+<main class="center-screen" id="doneView" hidden>
+  <div class="patch done narrow">
+    <h2>Order placed</h2>
+    <div class="big-id" id="doneId"></div>
+    <p style="color:var(--muted)">Keep this order number for reference. We’ll be in touch to confirm.</p>
+    <button class="btn btn-primary" onclick="location.reload()">Place another order</button>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const types = ['Embroidery', 'Logo', 'Patches', 'Digitizing', 'Other'];
+$('types').innerHTML = types.map((t, i) => `<input type="radio" name="type" id="t${i}" value="${t}"><label for="t${i}">${t}</label>`).join('');
+
+let file = null;
+const drop = $('drop'), input = $('file');
+const setFile = (f) => {
+  if (!f) return;
+  if (f.size > 10 * 1024 * 1024) return showAlert('That file is over 10 MB. Send a smaller version or share a link in the notes.');
+  file = f; drop.innerHTML = `<strong>${f.name.replace(/</g, '&lt;')}</strong><br><small>${(f.size / 1024 / 1024).toFixed(2)} MB · click to change</small>`;
+};
+drop.onclick = () => input.click();
+drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } };
+input.onchange = () => setFile(input.files[0]);
+['dragover', 'dragenter'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', (e) => setFile(e.dataTransfer.files[0]));
+
+function showAlert(msg) { $('alert').innerHTML = `<div class="alert error">${msg}</div>`; window.scrollTo({ top: 0, behavior: 'smooth' }); }
+const toBase64 = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+
+$('orderForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const v = (id) => $(id).value.trim();
+  const orderType = (document.querySelector('input[name=type]:checked') || {}).value;
+  if (!v('name') || !v('phone') || !orderType || !v('description')) return showAlert('Fill in your name, phone, order type and description.');
+  const btn = $('submitBtn'); btn.disabled = true; btn.textContent = 'Placing order…';
+  try {
+    const body = { name: v('name'), business: v('business'), phone: v('phone'), email: v('email'), address: v('address'),
+      orderType, description: v('description'), quantity: v('quantity'), price: v('price'), deadline: v('deadline'), notes: v('notes') };
+    if (file) { body.fileBase64 = await toBase64(file); body.fileName = file.name; }
+    const r = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    $('formView').hidden = true; $('doneView').hidden = false; $('doneId').textContent = data.orderId;
+  } catch (err) {
+    showAlert(err.message || 'Couldn’t reach the server. Check that it’s running and try again.');
+    btn.disabled = false; btn.textContent = 'Place order';
+  }
+};
+</script>
+</body>
+</html>

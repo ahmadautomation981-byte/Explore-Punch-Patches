@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard — Explore Punch &amp; Patches</title>
+<script>
+  // A fresh tab or a reopened browser has no ep_ok flag: log out and ask for the password again.
+  (function () {
+    var ok = false; try { ok = sessionStorage.getItem('ep_ok') === '1'; } catch (e) {}
+    if (!ok) { document.documentElement.style.visibility = 'hidden';
+      fetch('/api/logout', { method: 'POST' }).finally(function () { location.replace('/login'); }); }
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/public/styles.css">
+<style>
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin: 24px 0; }
+  .stat { background: var(--surface); border-radius: 12px; padding: 16px 18px; border-left: 4px solid var(--denim-2); }
+  .stat b { display: block; font-family: var(--display); font-size: 30px; font-weight: 800; }
+  .stat span { color: var(--muted); font-size: 13px; font-weight: 600; }
+  .stat.gold { border-color: var(--thread); }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .toolbar input { flex: 1 1 240px; }
+  .toolbar select { flex: 0 1 180px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--muted); font-size: 12.5px; font-weight: 600; padding: 8px 10px; border-bottom: 1.5px dashed var(--line); }
+  td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover td { background: color-mix(in srgb, var(--thread) 7%, transparent); }
+  .id { font-family: var(--display); font-weight: 700; color: var(--denim-2); }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  .empty { text-align: center; padding: 48px 12px; color: var(--muted); }
+
+  .scrim { position: fixed; inset: 0; background: rgba(16,20,42,.45); opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); background: var(--surface); overflow-y: auto; transform: translateX(100%); transition: transform .25s ease; padding: 28px; }
+  .open .scrim { opacity: 1; pointer-events: auto; }
+  .open .drawer { transform: none; }
+  .drawer-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 18px; }
+  .drawer-head h2 { font-size: 28px; }
+  .x { background: var(--bg); border: 0; width: 36px; height: 36px; border-radius: 50%; font-size: 18px; cursor: pointer; color: var(--ink); }
+  dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 14px; margin: 0 0 22px; font-size: 14px; }
+  dt { color: var(--muted); font-weight: 600; }
+  dd { margin: 0; white-space: pre-wrap; word-break: break-word; }
+  .section-title { font-family: var(--display); font-size: 17px; margin: 22px 0 12px; }
+
+  /* the timeline is a thread: a dashed line, stitched knots at each step */
+  .timeline { list-style: none; margin: 0; padding: 0 0 0 6px; }
+  .timeline li { position: relative; padding: 0 0 14px 26px; font-size: 14px; color: var(--muted); }
+  .timeline li::before { content: ""; position: absolute; left: 5px; top: 14px; bottom: -2px; border-left: 2px dashed var(--line); }
+  .timeline li:last-child::before { display: none; }
+  .timeline li::after { content: ""; position: absolute; left: 0; top: 5px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); }
+  .timeline li.done { color: var(--ink); font-weight: 600; }
+  .timeline li.done::before { border-color: var(--thread); }
+  .timeline li.done::after { background: var(--thread); border-color: var(--thread); }
+  .timeline li.current::after { box-shadow: 0 0 0 4px color-mix(in srgb, var(--thread) 30%, transparent); }
+  .timeline small { display: block; font-weight: 400; color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+  <a class="brand" href="/admin"><span class="brand-mark">🧵</span>Explore Punch &amp; Patches</a>
+  <nav class="toplinks"><a href="/">Order form</a><button id="settingsBtn">Settings</button><button id="logoutBtn">Log out</button></nav>
+</div></header>
+
+<main class="wrap" id="dashView">
+  <div class="intro"><h1>Orders</h1></div>
+  <div class="stats" id="stats"></div>
+  <section class="patch">
+    <div class="toolbar">
+      <input id="q" type="search" placeholder="Search by name, business, order number or phone" aria-label="Search orders">
+      <select id="fStatus" aria-label="Filter by status"><option value="">All statuses</option></select>
+      <select id="fType" aria-label="Filter by type"><option value="">All types</option></select>
+      <a class="btn btn-ghost" href="/api/export.csv" style="text-decoration:none;padding:11px 16px">Export CSV</a>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Order</th><th>Customer</th><th>Type</th><th>Qty</th><th>Price</th><th>Needed by</th><th>Status</th><th>Payment</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </section>
+</main>
+
+<div id="drawerRoot">
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer" aria-label="Order details"></aside>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDate = (d) => d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const fmtTime = (d) => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const money = (n) => n === '' || n == null ? '—' : '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let STEPS = [], orders = [];
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && url !== '/api/login') { showLogin(); throw new Error('Log in first.'); }
+  if (!r.ok) throw new Error(data.error || 'Request failed.');
+  return data;
+}
+function showLogin() { try { sessionStorage.removeItem('ep_ok'); } catch {} location.replace('/login'); }
+$('logoutBtn').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); showLogin(); };
+
+$('settingsBtn').onclick = () => {
+  $('drawer').innerHTML = `
+    <div class="drawer-head"><div><h2>Settings</h2><div class="sub">Change the dashboard password</div></div><button class="x" id="closeBtn" aria-label="Close">✕</button></div>
+    <form id="pwForm">
+      <div id="pwAlert"></div>
+      <div class="field"><label for="pwCur">Current password</label><input id="pwCur" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="pwNew">New password</label><input id="pwNew" type="password" autocomplete="new-password" required minlength="3"></div>
+      <div class="field"><label for="pwNew2">Type the new password again</label><input id="pwNew2" type="password" autocomplete="new-password" required></div>
+      <p class="sub">Other devices that are logged in will be logged out.</p>
+      <div class="actions"><button class="btn btn-primary">Change password</button></div>
+    </form>`;
+  document.body.classList.add('open');
+  $('closeBtn').onclick = closeDrawer; $('pwCur').focus();
+  $('pwForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const say = (cls, msg) => ($('pwAlert').innerHTML = `<div class="alert ${cls}">${esc(msg)}</div>`);
+    if ($('pwNew').value !== $('pwNew2').value) return say('error', 'The two new passwords don’t match.');
+    try {
+      await api('/api/password', { method: 'POST', body: JSON.stringify({ current: $('pwCur').value, next: $('pwNew').value }) });
+      e.target.reset(); say('ok', 'Password changed.');
+    } catch (err) { say('error', err.message); }
+  };
+};
+
+async function load() {
+  const data = await api('/api/orders');
+  orders = data.orders;
+  const s = data.stats;
+  $('stats').innerHTML = [
+    ['Total orders', s.total], ['In progress', s.active], ['New', s.NEW || 0], ['Unpaid', s.unpaid], ['Paid revenue', money(s.revenue), 'gold'],
+  ].map(([l, v, c]) => `<div class="stat ${c || ''}"><b>${v}</b><span>${l}</span></div>`).join('');
+  render();
+}
+
+function render() {
+  const q = $('q').value.toLowerCase(), st = $('fStatus').value, ty = $('fType').value;
+  const list = orders.filter((o) => (!st || o.status === st) && (!ty || o.orderType === ty) &&
+    (!q || [o.orderId, o.name, o.business, o.phone, o.email].join(' ').toLowerCase().includes(q)));
+  $('rows').innerHTML = list.length ? list.map((o) => `
+    <tr data-id="${o.orderId}" tabindex="0">
+      <td><span class="id">${o.orderId}</span><div class="sub">${fmtDate(o.timestamp)}</div></td>
+      <td>${esc(o.name)}<div class="sub">${esc(o.business || o.phone)}</div></td>
+      <td>${esc(o.orderType)}</td><td>${esc(o.quantity || '—')}</td><td>${money(o.price)}</td><td>${fmtDate(o.deadline)}</td>
+      <td><span class="pill" data-s="${o.status}">${o.status.toLowerCase()}</span></td>
+      <td><span class="pill" data-s="${o.paymentStatus}">${o.paymentStatus}</span></td>
+    </tr>`).join('')
+    : `<tr><td colspan="8" class="empty">${orders.length ? 'No orders match these filters.' : 'No orders yet. Share the <a href="/">order form</a> to get the first one.'}</td></tr>`;
+}
+['q', 'fStatus', 'fType'].forEach((id) => $(id).addEventListener('input', render));
+$('rows').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) openOrder(tr.dataset.id); });
+$('rows').addEventListener('keydown', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.key === 'Enter') openOrder(tr.dataset.id); });
+
+function openOrder(id) {
+  const o = orders.find((x) => x.orderId === id); if (!o) return;
+  const idx = STEPS.indexOf(o.status);
+  const when = {}; (o.history || []).forEach((h) => (when[h.status] = h.at));
+  $('drawer').innerHTML = `
+    <div class="drawer-head"><div><h2>${o.orderId}</h2><div class="sub">Placed ${fmtTime(o.timestamp)}</div></div><button class="x" id="closeBtn" aria-label="Close">✕</button></div>
+    <dl>
+      <dt>Customer</dt><dd>${esc(o.name)}${o.business ? '\n' + esc(o.business) : ''}</dd>
+      <dt>Phone</dt><dd><a href="tel:${esc(o.phone)}">${esc(o.phone)}</a> · <a href="https://wa.me/${esc(o.phone.replace(/\D/g, ''))}" target="_blank" rel="noopener">WhatsApp</a></dd>
+      ${o.email ? `<dt>Email</dt><dd><a href="mailto:${esc(o.email)}">${esc(o.email)}</a></dd>` : ''}
+      ${o.address ? `<dt>Address</dt><dd>${esc(o.address)}</dd>` : ''}
+      <dt>Type</dt><dd>${esc(o.orderType)}</dd>
+      <dt>Description</dt><dd>${esc(o.description)}</dd>
+      <dt>Quantity</dt><dd>${esc(o.quantity || '—')}</dd>
+      <dt>Needed by</dt><dd>${fmtDate(o.deadline)}</dd>
+      <dt>File</dt><dd>${o.filePath ? `<a href="/files/${encodeURI(o.filePath)}" target="_blank">${esc(o.fileName)}</a>` : '—'}</dd>
+    </dl>
+    <div class="section-title">Progress</div>
+    <ol class="timeline">${STEPS.map((s, i) => `<li class="${i <= idx ? 'done' : ''} ${i === idx ? 'current' : ''}">${s.charAt(0) + s.slice(1).toLowerCase()}${when[s] ? `<small>${fmtTime(when[s])}</small>` : ''}</li>`).join('')}</ol>
+    <div class="section-title">Update order</div>
+    <div id="saveAlert"></div>
+    <div class="grid2">
+      <div class="field"><label for="uStatus">Status</label><select id="uStatus">${STEPS.map((s) => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <div class="field"><label for="uPay">Payment</label><select id="uPay">${['Unpaid', 'Paid'].map((s) => `<option ${s === o.paymentStatus ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <div class="field"><label for="uPrice">Price (USD)</label><input id="uPrice" type="number" step="0.01" value="${esc(o.price)}"></div>
+      <div class="field"><label for="uTrack">Tracking number</label><input id="uTrack" value="${esc(o.trackingNumber)}"></div>
+    </div>
+    <div class="field"><label for="uNotes">Notes</label><textarea id="uNotes" rows="3">${esc(o.notes)}</textarea></div>
+    <div class="actions"><button class="btn btn-danger" id="delBtn">Delete order</button><button class="btn btn-primary" id="saveBtn">Save changes</button></div>`;
+  document.body.classList.add('open');
+  $('closeBtn').onclick = closeDrawer; $('closeBtn').focus();
+  $('saveBtn').onclick = async () => {
+    try {
+      await api('/api/orders/' + id, { method: 'PATCH', body: JSON.stringify({ status: $('uStatus').value, paymentStatus: $('uPay').value, price: $('uPrice').value, trackingNumber: $('uTrack').value, notes: $('uNotes').value }) });
+      await load(); openOrder(id); $('saveAlert').innerHTML = '<div class="alert ok">Changes saved.</div>';
+    } catch (err) { $('saveAlert').innerHTML = `<div class="alert error">${esc(err.message)}</div>`; }
+  };
+  $('delBtn').onclick = async () => {
+    const b = $('delBtn');
+    if (!b.dataset.confirm) { b.dataset.confirm = 1; b.textContent = 'Click again to delete'; return; }
+    await api('/api/orders/' + id, { method: 'DELETE' }); closeDrawer(); load();
+  };
+}
+function closeDrawer() { document.body.classList.remove('open'); }
+$('scrim').onclick = closeDrawer;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+
+(async () => {
+  const meta = await fetch('/api/meta').then((r) => r.json());
+  STEPS = meta.statusSteps;
+  $('fStatus').innerHTML += STEPS.map((s) => `<option value="${s}">${s.charAt(0) + s.slice(1).toLowerCase()}</option>`).join('');
+  $('fType').innerHTML += meta.orderTypes.map((t) => `<option>${t}</option>`).join('');
+  load().catch(() => {});
+})();
+</script>
+</body>
+</html>

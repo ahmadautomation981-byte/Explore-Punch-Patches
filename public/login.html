@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in — Explore Punch &amp; Patches</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/public/styles.css">
+<style>
+  body { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; }
+  .side { background: var(--denim); color: #fff; padding: 40px; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+  .side::after { content: ""; position: absolute; inset: 16px; border: 2px dashed var(--thread); border-radius: 18px; opacity: .7; pointer-events: none; }
+  .side h1 { font-size: clamp(36px, 5vw, 60px); font-weight: 800; max-width: 12ch; }
+  .side p { color: #c9cfee; max-width: 40ch; margin: 12px 0 0; }
+  .panel { display: grid; place-items: center; padding: 32px 24px; }
+  .panel form { width: min(360px, 100%); }
+  .panel h2 { font-size: 26px; margin-bottom: 6px; }
+  .panel .hint { color: var(--muted); margin: 0 0 24px; }
+  .back { display: inline-block; margin-top: 18px; color: var(--muted); font-size: 14px; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; } .side { min-height: 220px; padding: 32px; } }
+</style>
+</head>
+<body>
+<aside class="side">
+  <a class="brand" href="/"><span class="brand-mark">🧵</span>Explore Punch &amp; Patches</a>
+  <div>
+    <h1>Every order, stitch by stitch.</h1>
+    <p>Track embroidery, logo, patch and digitizing orders from first message to delivery.</p>
+  </div>
+</aside>
+<main class="panel">
+  <form id="loginForm">
+    <h2>Owner login</h2>
+    <p class="hint">Enter your password to open the dashboard.</p>
+    <div id="alert"></div>
+    <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" autofocus required></div>
+    <button class="btn btn-primary btn-block" id="btn">Log in</button>
+    <a class="back" href="/">Go to the order form</a>
+  </form>
+</main>
+<script>
+document.getElementById('loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('btn'); btn.disabled = true;
+  try {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('pw').value }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    try { sessionStorage.setItem('ep_ok', '1'); } catch {}
+    location.replace('/admin'); // replace, so Back doesn't return to the login screen
+  } catch (err) {
+    document.getElementById('alert').innerHTML = `<div class="alert error">${err.message || 'Couldn’t reach the app. Check it’s running.'}</div>`;
+    btn.disabled = false; document.getElementById('pw').select();
+  }
+};
+</script>
+</body>
+</html>
