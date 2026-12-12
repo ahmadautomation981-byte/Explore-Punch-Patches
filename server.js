@@ -1,4 +1,4 @@
-// Explore Punch — local order system. No dependencies: run `node server.js`.
+// Explore Punch & Patches — local order system. No dependencies: run `node server.js`.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -6,8 +6,10 @@ const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
-const DATA_DIR = path.join(ROOT, 'data');
-const UPLOAD_DIR = path.join(ROOT, 'uploads');
+// On a host with a persistent disk, set STORAGE_DIR to the disk's mount path (e.g. /storage).
+const STORAGE = process.env.STORAGE_DIR || ROOT;
+const DATA_DIR = path.join(STORAGE, 'data');
+const UPLOAD_DIR = path.join(STORAGE, 'uploads');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DB_FILE = path.join(DATA_DIR, 'orders.json');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
@@ -20,7 +22,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 // ---------- config / password ----------
-const DEFAULT_PASSWORD = '123';
+const DEFAULT_PASSWORD = process.env.ADMIN_PASSWORD || '123'; // ADMIN_PASSWORD only sets the *first* password
 const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
 function setPassword(pw) {
   config = { version: 2, salt: crypto.randomBytes(16).toString('hex') };
@@ -39,6 +41,7 @@ if (config.version !== 2 || !config.passwordHash) setPassword(DEFAULT_PASSWORD);
 // Logins live in memory only: restarting the app logs everyone out.
 // They also expire after 8 hours without activity.
 const sessions = new Map(); // token -> last seen (ms)
+const fails = new Map();    // ip -> { n: wrong tries, t: window start }
 const SESSION_IDLE_MS = 8 * 60 * 60 * 1000;
 
 // ---------- tiny JSON database ----------
@@ -158,11 +161,16 @@ const server = http.createServer(async (req, res) => {
     // auth
     if (req.method === 'POST' && p === '/api/login') {
       const { password } = await readJson(req);
+      const ip = req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.socket.remoteAddress;
+      const f = fails.get(ip) || { n: 0, t: Date.now() };
+      if (Date.now() - f.t > 10 * 60 * 1000) { f.n = 0; f.t = Date.now(); }
+      if (f.n >= 5) return send(res, 429, { error: 'Too many wrong tries. Wait 10 minutes and try again.' });
+      if (!checkPassword(password)) { f.n++; fails.set(ip, f); }
       if (!checkPassword(password)) return send(res, 401, { error: 'That password isn’t right.' });
       const token = crypto.randomBytes(24).toString('hex');
       sessions.set(token, Date.now());
       // no Max-Age: the cookie is dropped when the browser closes
-      return send(res, 200, { ok: true }, { 'Set-Cookie': `ep_session=${token}; HttpOnly; SameSite=Strict; Path=/` });
+      return send(res, 200, { ok: true }, { 'Set-Cookie': `ep_session=${token}; HttpOnly; SameSite=Strict; Path=/${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}` });
     }
     if (req.method === 'POST' && p === '/api/logout') {
       sessions.delete(cookie(req, 'ep_session'));
@@ -232,7 +240,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`\n  Explore Punch is running\n`);
+  console.log(`\n  Explore Punch & Patches is running\n`);
   console.log(`  Order form  →  http://localhost:${PORT}`);
   console.log(`  Dashboard   →  http://localhost:${PORT}/login`);
   console.log(`  Forgot the password? Delete data/config.json and restart — it goes back to ${DEFAULT_PASSWORD}.\n`);
